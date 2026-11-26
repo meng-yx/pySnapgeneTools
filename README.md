@@ -37,15 +37,17 @@ copies of one protein share no run over 12 bp and are still 79 % identical base 
 the construct the vector actually produces is the one intended — which, for any assembly, means
 building it rather than counting bases, since the junctions contribute sequence of their own.
 
-## The three subpackages
+## The four subpackages
 
 | | what it does | detail |
 |---|---|---|
 | **`pysnapgene.writer`** | Reads and writes `.dna`, keeping feature colours, native types, direction, translation flags, primers, notes and unrecognised packets. Re-exported at the top level, so `from pysnapgene import read_snapgene` works. An unedited read/write is intended to be byte-for-byte identical; it currently is for 43 of 524 real files tested, and everything listed as preserved survives either way. `set_origin` rotates a circular map to a new first base, splitting whatever now straddles the origin. | [docs/writer.md](docs/writer.md) |
-| **`pysnapgene.design`** | `build_dna` turns a parts list — proteins to encode, DNA to keep verbatim — into one sequence, deterministically: no seed, no sampling, same input same output. `unlike` spells a second copy of an element as differently as its codon table allows, `identity_floor` says how different that can be. `complexity_report` scores a sequence against a vendor's limits (repeat density, inexact repeat regions and their Tm, GC, homopolymers) and `fix_complexity` edits synonymously until they pass. `longest_repeat` and `break_repeats` remain for direct repeats alone, origin-crossing ones included. | [docs/design.md](docs/design.md) |
+| **`pysnapgene.design`** | `build_dna` turns a parts list — proteins to encode, DNA to keep verbatim — into one sequence, deterministically: no seed, no sampling, same input same output. `unlike` spells a second copy of an element as differently as its codon table allows, `identity_floor` says how different that can be. `complexity_report` scores a sequence against a vendor's limits (repeat density, inexact repeat regions and their Tm, GC overall and in a 50 bp window, homopolymers) and `fix_complexity` edits synonymously until they pass; `notices` lists separately what the vendor will mention and allow, counted the way its report counts it, and `TWIST_QUIET` promotes those to rules for a design that should draw no comment at all. `longest_repeat` and `break_repeats` remain for direct repeats alone, origin-crossing ones included. | [docs/design.md](docs/design.md) |
 | **`pysnapgene.cloning`** | `digest` and `excise` for type IIS enzymes, taking the overhang length from the enzyme. `golden_gate` to assemble an insert into a destination vector, refusing a mismatched overhang. `infusion` / `homology_assemble` for In-Fusion, Gibson and HiFi, reporting each junction and where every input fragment landed, so the product can be annotated rather than guessed at. `translate_orf` reads a fusion through the origin. | [docs/cloning.md](docs/cloning.md) |
+| **`pysnapgene.annotate`** | The map conventions a built construct gets, so a generated map does not need the same two corrections by hand every time. `absorb_stop` folds a separately annotated stop codon into the coding feature in front of it and deletes the row — and leaves an inherited annotation alone, because a vector's own His tag is followed by `TGA` too. `mutation_features` boxes every residue that differs from a reference, labelled `C285S`, checking each codon actually spells the residue it claims. | [docs/annotate.md](docs/annotate.md) |
 
 ```python
+from pysnapgene import absorb_stop, mutation_features
 from pysnapgene.design import CodonUsage, codon_optimize, break_repeats
 from pysnapgene.cloning import digest, excise, golden_gate, infusion, translate_orf
 ```

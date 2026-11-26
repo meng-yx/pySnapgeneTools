@@ -42,7 +42,7 @@ from typing import NamedTuple
 from Bio.Seq import Seq
 
 from .codons import CodonUsage, site_free
-from .complexity import Issue, Rules, TWIST_GENE_FRAGMENT, complexity_report, score
+from .complexity import TWIST_GENE_FRAGMENT, Issue, Rules, complexity_report, score
 
 __all__ = [
     "Part",
@@ -129,8 +129,10 @@ class Design(NamedTuple):
         return self.sequence[start:end]
 
     def report(self) -> str:
-        lines = [f"{len(self.sequence)} bp, {self.edits} base(s) changed in "
-                 f"{self.rounds} repair round(s)"]
+        lines = [
+            f"{len(self.sequence)} bp, {self.edits} base(s) changed in "
+            f"{self.rounds} repair round(s)"
+        ]
         if self.issues:
             lines.append(f"{len(self.issues)} rule(s) still broken:")
             lines += [f"  {issue}" for issue in self.issues]
@@ -141,12 +143,7 @@ class Design(NamedTuple):
 
 def _codon_identity(candidate: str, references: Sequence[str]) -> int:
     """Bases this codon shares with the codon at the same place in each reference."""
-    return sum(
-        1
-        for reference in references
-        for a, b in zip(candidate, reference)
-        if a == b
-    )
+    return sum(1 for reference in references for a, b in zip(candidate, reference) if a == b)
 
 
 def _tail_repeat(sequence: str, seed: int) -> int:
@@ -237,12 +234,14 @@ def build_dna(
                     trial = sequence + codon
                     if _creates_forbidden(trial, forbidden, 3):
                         continue
-                    ranked.append((
-                        _codon_identity(codon, here),
-                        _tail_repeat(trial, rules.repeat_seed),
-                        -usage.fraction(codon),
-                        codon,
-                    ))
+                    ranked.append(
+                        (
+                            _codon_identity(codon, here),
+                            _tail_repeat(trial, rules.repeat_seed),
+                            -usage.fraction(codon),
+                            codon,
+                        )
+                    )
                 if not ranked:
                     raise ValueError(
                         f"no codon for {amino_acid} at position {index + 1} of "
@@ -260,8 +259,14 @@ def build_dna(
         return Design(sequence, spans, complexity_report(sequence, rules, ignore=ignore), 0, 0)
 
     fixed = fix_complexity(
-        sequence, editable, usage, forbidden=forbidden, rules=rules,
-        min_fraction=min_fraction, rounds=rounds, ignore=ignore,
+        sequence,
+        editable,
+        usage,
+        forbidden=forbidden,
+        rules=rules,
+        min_fraction=min_fraction,
+        rounds=rounds,
+        ignore=ignore,
     )
     return Design(fixed.sequence, spans, fixed.issues, fixed.edits, fixed.rounds)
 
@@ -313,8 +318,11 @@ def fix_complexity(
     cursor: dict[tuple[str, int], int] = {}
     used = 0
     while used < rounds:
-        issues = [issue for issue in complexity_report(sequence, rules, ignore=ignore)
-                  if (issue.kind, issue.start) not in stuck]
+        issues = [
+            issue
+            for issue in complexity_report(sequence, rules, ignore=ignore)
+            if (issue.kind, issue.start) not in stuck
+        ]
         if not issues:
             break
         used += 1
@@ -333,7 +341,7 @@ def fix_complexity(
                 if forbidden:
                     lo, hi = max(0, position - 12), position + 15
                     if _sites(trial[lo:hi], forbidden) > _sites(sequence[lo:hi], forbidden):
-                        continue      # the swap would create a site, not merely sit by one
+                        continue  # the swap would create a site, not merely sit by one
                 candidate = score(trial, rules, ignore=ignore)
                 if candidate < current - 1e-12:
                     sequence, current, improved = trial, candidate, True
@@ -349,9 +357,7 @@ def fix_complexity(
     return Design(sequence, {}, remaining, edits, used)
 
 
-def identity_floor(
-    peptide: str, usage: CodonUsage, *, min_fraction: float = 0.10
-) -> float:
+def identity_floor(peptide: str, usage: CodonUsage, *, min_fraction: float = 0.10) -> float:
     """The lowest DNA identity two spellings of ``peptide`` could possibly have.
 
     Identity is positional, so the best case is reached codon by codon: for each residue,

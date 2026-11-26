@@ -64,7 +64,7 @@ print(summarise(sequence))
 max_repeat_density=0.12)`. The defaults model the warnings Twist returns on gene fragments:
 length 300–5000 bp, no more than 15 % of the sequence inside a repeat of 9 bp or longer, no
 inexact repeat over 70 % identical across 100 bp or with a duplex Tm at or above 68 °C, overall
-GC 25–65 % (10–90 % in a 50 bp window), and homopolymers of 13 or less. They are an
+GC 25–65 % and **80 % at most in any 50 bp window**, and homopolymers of 13 or less. They are an
 approximation: the vendor scores with a model it does not publish, so a sequence that passes here
 can still be quoted as complex. What they are reliable for is **comparison** — a sequence that
 scores better here is better by the measures the vendor names.
@@ -73,6 +73,137 @@ scores better here is better by the measures the vendor names.
 issue is past its limit, which is what `fix_complexity` minimises. The individual measures are
 public too: `repeat_density`, `exact_repeats`, `homologous_regions`, `duplex_tm`, `gc_fraction`,
 `homopolymers`.
+
+### Where the GC window and the repeat length come from
+
+Two of those numbers are measured rather than read off a datasheet. Twist's report on a 1133 bp
+gene fragment ordered on 2026-11-03 — quoted **medium complexity, orderable** — listed exactly
+two things:
+
+```
+50bp windowed GC% is over 80%   — 1 instance
+Repeat region detected          — 4 instances
+```
+
+Both counts fall out of this module exactly: one 50 bp window over 80 % GC once overlapping
+windows are merged into a region, and four maximal exact direct repeats of at least 9 bp. That is
+why `max_window_gc` is `0.80`, not the `0.90` Twist's *complex gene* page quotes — that page
+describes a different product. One calibration point is one calibration point; if a later report
+disagrees, the thresholds here are what is wrong.
+
+### Rules broken, and things merely mentioned
+
+A repeat of 9 bp is near chance level — a random 1.1 kb sequence carries about 2.4 of them — so
+the vendor lists them and sells you the fragment anyway. Treating them as rules broken would make
+every clean design look dirty and send `fix_complexity` chasing noise, so they come back
+separately:
+
+```python
+from pysnapgene.design import complexity_report, notices, summarise, TWIST_QUIET
+
+complexity_report(sequence)   # what is broken.  Drives score() and fix_complexity()
+notices(sequence)             # what the vendor will mention and allow
+print(summarise(sequence))    # both, under separate headings
+```
+
+`notices` is for the order record: when the vendor's report says four and `notices` says four,
+the two are describing the same sequence — and when it says five, something is in the design that
+was not there before. Repeats long enough to break `max_exact_repeat` are left out, because
+`complexity_report` already has them.
+
+If a silent report is worth the codons, build against **`TWIST_QUIET`**: the same rules with every
+noticeable repeat promoted to a rule, which is one `_replace` of `max_exact_repeat`. It costs
+edits and cannot always be reached — a 9 bp repeat inside a `frozen` cassette is not removable at
+all, and at that length one can reappear as fast as another is broken — so it is a separate
+ruleset rather than the default. On the fragment above it cleared three of the four repeats with
+three bases changed; the fourth was inside a reused element.
+
+### A GC window inside a frozen part
+
+GC windows are the one place `score` does not count one term per issue. `complexity_report` merges
+a run of offending windows into a single issue carrying the worst value, which is what a reader
+wants; `score` counts them window by window, because a region whose worst window is 82 % usually
+has several at 82 %, and a repair that only moves one of them would otherwise look like no
+progress at all and stop a base short.
+
+What `fix_complexity` cannot do is re-spell a `frozen` part, and a GC spike is very often *in*
+one: a Gly/Ser linker spelled `GGC`/`AGC` runs over 80 % GC on its own, and that spelling is
+usually inherited from an earlier plasmid on purpose. The report says so rather than silently
+rewriting it. Pass the part as `frozen(name, dna, editable=True)` to allow the repair in — on the
+Twin-Strep tag above, **one base** took the window from 82 % to inside the limit with the protein
+and the rest of the spelling untouched.
+
+## What to upload: a gene fragment is not a clonal gene
+
+The same DNA is sold in two shapes, and the order forms take **different sequences**.
+
+A **gene fragment** arrives as linear DNA in a tube, so whatever is uploaded is what arrives.
+The design carries its own cloning handles: a restriction site at each end, with a short pad
+outside each one so the enzyme has somewhere to sit. `build_dna` is usually given those as
+`frozen` parts, and the digest that follows consumes them.
+
+A **clonal gene in the vendor's vector** is cloned for you, into a backbone the vendor has
+already cut. The handles are theirs. The upload is only what sits *between* the two cut sites —
+and for `NdeI` that means the `ATG` inside `CATATG` is the vector's, not the insert's.
+
+`vendor_insert` is the trim between the two:
+
+```python
+from Bio.Restriction import NdeI, XhoI
+from pysnapgene.design import vendor_insert
+
+upload = vendor_insert(FRAGMENT, NdeI, XhoI, in_frame=True)
+len(FRAGMENT), len(upload.insert)       # (1133, 1098)
+upload.head + upload.insert + upload.tail == FRAGMENT     # True
+```
+
+It refuses the ways this goes silently wrong: a site that is missing, a site that occurs twice
+(including one spelled on the bottom strand), the two sites given in the wrong order, and — with
+`in_frame=True` — an insert that is not a whole number of codons, which is what an upstream site
+supplying the start codon makes fatal.
+
+**Why it is worth a function.** Uploading a gene-fragment design to a clonal-gene order is
+accepted without complaint and produces a plasmid that looks approximately right. On a real
+order (`261103_SmBiT-TRIM21`, into Twist's `pET-29b(+) NdeI_XhoI`) the vendor's preview of the
+finished plasmid showed the 1133 bp upload spliced in whole, which meant a duplicated ribosome
+binding site, 19 bases between the vector's `ATG` and the real start of the coding sequence — so
+translation from that `ATG` ran 15 residues into a stop codon — and two `XhoI` sites 16 bp apart,
+which costs the diagnostic digest as well as the site's uniqueness. None of it shows up in a
+length check: the product was 6370 bp where the design says 6335.
+
+## The vendor scores the insert where it lands
+
+A complexity report on a clonal gene is not a report on the upload. The vendor scores the
+sequence it is about to build, junctions included, so a flag can belong to the insert, to the
+backbone, or to the seam between them — and only the first kind is yours to design away.
+
+`in_context` makes the distinction:
+
+```python
+from pysnapgene.design import in_context
+
+report = in_context(upload.insert, upstream=vector_5, downstream=vector_3)
+report.inside      # wholly within the upload: re-spell these
+report.junction    # one foot outside: the context put them there
+report.whole       # length, overall GC, repeat density -- measured on the upload alone
+```
+
+Issues touching neither the insert nor its junctions are dropped; `sequence` and `offset` map
+any of them back to the vendor's own coordinates.
+
+**Why it is worth a function.** Twist's report on `261103_SmBiT-TRIM21` listed four "Repeat
+region detected" instances, at 25-43, 44-62, 1161-1176 and 1177-1192. Those are not four
+repeats: they are two, of 19 bp and 16 bp, each listed once per copy — and in both cases one
+copy was in the upload and the other in the backbone. The upload scored on its own breaks no
+repeat rule at all, so the obvious check says the sequence is clean and the vendor is being
+fussy. It was not: those two were the gene-fragment pads duplicating the vector's ribosome
+binding site and its `XhoI`/His junction, and they went away with `vendor_insert`, leaving one
+real flag — a 50 bp window at 82 % GC, inside the insert, fixed by one synonymous base.
+
+A warning about the arithmetic of coincidence. The same sequence happens to contain exactly
+four maximal exact direct repeats of at least 9 bp, so a count of `notices()` also came to
+four, and the two reports were briefly taken to be the same four. Counts are not evidence;
+spans are. Where a vendor gives coordinates, check them.
 
 ## Why two copies of one protein are the hard case
 
@@ -165,14 +296,63 @@ Why 13: that is roughly where a repeat stops being expected by chance. A ~6 kb p
 the order of 7.6 coincidental 10-mers but only ~0.1 coincidental 13-mers, so 13 bp is about the
 shortest limit reachable by design. `DEFAULT_REPEAT_LIMIT` holds it.
 
+## Inexact repeats at vendor scale: `near_repeats`
+
+`homologous_regions` answers "are two long stretches similar". It slides a fixed 100 bp window, so
+it cannot see anything shorter, and it is ungapped. Both limits cost a real order: Twist quoted
+the 261113 array *Complex* for a repeat this module reported nothing about — 23 bp, 78 % identical,
+and **out of register**, because the two copies were different WD40 blades and blades differ in
+length. `near_repeats` is the search for that:
+
+```python
+from pysnapgene.design import near_repeats, TWIST_DEREPEAT
+
+for hit in near_repeats(sequence, min_length=18, min_identity=0.70, seed=7, max_gap=3):
+    print(hit.first, hit.second, hit.length, hit.identity, hit.gaps, hit.tm)
+```
+
+Every maximal exact `seed`-mer pair anchors one banded local alignment, so cost scales with the
+number of anchors rather than the length of the sequence. Two details matter more than they look:
+
+* **It reports the best sub-window, not the whole alignment.** A local alignment extends while
+  extension still pays, which at match 2 / mismatch −3 is down to 60 % identity — so a 20 bp core
+  at 80 % drags in 20 bp of 60 % flank and comes back as 40 bp at 70 %, under any threshold worth
+  setting. Seven real repeats on 261113 hid that way before this was fixed.
+* **`repeat_anchor` is the blind spot.** An offset is only examined when the copies share an exact
+  match that long. 23/30 matches average a 3.75 bp run, so a 30 bp region at 77 % often carries no
+  8-mer at all, and one such repeat survived an entire de-repeat pass on 261113. 7 found it; 6
+  finds ~150 more across that plate, mostly chance, and costs the repair four fragments.
+
+### Two presets, because prediction and defence are different jobs
+
+`TWIST_GENE_FRAGMENT` is a **vendor model**: 20 bp at 80 % identity, where chance mostly does not
+reach (3 of 40 random 1.1 kb sequences, against 12 at 18 bp/75 %). Its honest limit is that it does
+not reach the 23 bp, 78 % repeat the vendor actually flagged — at that length a repeat that weak is
+itself near chance, so no identity threshold both catches it and leaves random DNA alone. Whatever
+the portal measures to get "Tm ≥ 68 °C", it is not base identity.
+
+`TWIST_DEREPEAT` is for designing *away* from a flag you cannot reproduce: 18 bp at 70 %, anchor 7.
+It fires on random sequence, so a clean report against it means "stricter than the vendor asked",
+never "the vendor will pass this" — assert against the vendor model and report this one. The cost
+is about 0.3 % of bases: on 261113's 92 fragments it reached 91 of 92 for 264 edits in 39,541 bp.
+
+The 92nd is the shape of the failure rather than a tuning problem. `SPAG6_trunc86` is an
+armadillo-repeat protein whose blades force a DNA repeat the repair drives *to* the threshold and
+no further, at every threshold from 0.70 to 0.75: on the limit an issue's excess is zero so only
+`ISSUE_FLOOR` is at stake, and the window widens to wherever the threshold still holds, so one
+codon swap relocates it instead of removing it. Check `identity_floor` before calling such a
+residue fixable.
+
 ## Limitations
 
 * Only **direct** repeats on the same strand are found; inverted repeats and hairpins are not
   modelled, by either the repeat search or the complexity rules.
 * `homologous_regions` is **ungapped** — right for two spellings of one protein, which stay in
-  register, wrong for two homologous genes that do not — and only examines offsets carrying an
-  exact seed match, so homology spread evenly enough to leave no 9-mer is missed. Lower `seed` to
-  find it, at a cost in speed.
+  register, wrong for two blades of one protein, which do not — and only examines offsets carrying
+  an exact seed match, so homology spread evenly enough to leave no 9-mer is missed. Lower `seed`
+  to find it, at a cost in speed. Use `near_repeats` instead below 100 bp.
+* `near_repeats` inherits that seed dependency at `repeat_anchor`, and the repair pass can stall on
+  an issue sitting exactly on its limit. Both are described above.
 * The vendor rules are read off a vendor's warning messages and public guidance, not from its
   screener. Treat a clean report as "better than the version that was flagged", not as a quote.
 * The repeat threshold assumes roughly uniform base composition. A match inside a homopolymer or

@@ -27,11 +27,7 @@ def feature_start(record: SeqRecord, label: str) -> int:
     Raises if no feature carries the label, or if several do -- an ambiguous landmark
     would silently pick one of them.
     """
-    found = [
-        f
-        for f in record.features
-        if str(f.qualifiers.get("label", [""])[0]) == label
-    ]
+    found = [f for f in record.features if str(f.qualifiers.get("label", [""])[0]) == label]
     if not found:
         raise KeyError(f"no feature labelled {label!r}")
     if len(found) > 1:

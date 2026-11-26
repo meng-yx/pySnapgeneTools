@@ -1,6 +1,6 @@
 """pysnapgene-tools -- SnapGene files, sequence design and cloning simulation.
 
-Three subpackages, each usable on its own:
+Four subpackages, each usable on its own:
 
 ``pysnapgene.writer``
     Read and write SnapGene ``.dna`` files. Biopython parses SnapGene but cannot
@@ -17,6 +17,10 @@ Three subpackages, each usable on its own:
     Type IIS digestion and Golden Gate assembly in silico, so a designed vector can
     be checked against the construct it is meant to produce.
 
+``pysnapgene.annotate``
+    The map conventions a built construct gets: the stop codon folded into the last
+    coding feature, and a box over every residue that differs from the reference.
+
     >>> from pysnapgene import read_snapgene, write_snapgene
     >>> record = read_snapgene("plasmid.dna")
     >>> record.features[0].qualifiers["snapgene_color"]
@@ -26,6 +30,15 @@ Three subpackages, each usable on its own:
 
 from __future__ import annotations
 
+from .annotate import (
+    MUTATION_COLOR,
+    STOP_CODONS,
+    Mutation,
+    StopAbsorbed,
+    absorb_stop,
+    mutation_features,
+    mutations,
+)
 from .writer import (
     DEFAULT_COLOR,
     DEFAULT_DNA_FLAGS,
@@ -51,6 +64,13 @@ from .writer import (
 __version__ = "0.2.0"
 
 __all__ = [
+    "absorb_stop",
+    "mutation_features",
+    "mutations",
+    "Mutation",
+    "StopAbsorbed",
+    "STOP_CODONS",
+    "MUTATION_COLOR",
     "read_snapgene",
     "write_snapgene",
     "to_bytes",

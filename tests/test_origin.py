@@ -21,9 +21,7 @@ def _bases(record, feature):
 
 
 def _by_label(record, label):
-    return next(
-        f for f in record.features if str(f.qualifiers.get("label", [""])[0]) == label
-    )
+    return next(f for f in record.features if str(f.qualifiers.get("label", [""])[0]) == label)
 
 
 def test_sequence_is_rotated(record):
